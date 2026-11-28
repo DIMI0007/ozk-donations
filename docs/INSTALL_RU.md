@@ -1,6 +1,6 @@
 # Установка OZK Donations в OBS Studio 33 (Windows x64)
 
-1. Скачайте **OZK-Donations-0.6.6-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml) и распакуйте архив.
+1. Скачайте **OZK-Donations-0.6.7-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml) и распакуйте архив.
 2. Полностью закройте OBS. Если обновляете плагин, сохраните копию прежней папки `ozk-donations`.
 3. Скопируйте **саму папку** `ozk-donations` из архива:
    - Обычная OBS или OBS из Steam: в `C:\ProgramData\obs-studio\plugins\` (откройте через Win+R).

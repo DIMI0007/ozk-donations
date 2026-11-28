@@ -32,6 +32,6 @@ jobs:
           Copy-Item THIRD_PARTY.md package/THIRD_PARTY.md
       - uses: actions/upload-artifact@v4
         with:
-          name: OZK-Donations-0.6.6-OBS33-Windows-x64
+          name: OZK-Donations-0.6.7-OBS33-Windows-x64
           path: package/
           if-no-files-found: error

@@ -1,5 +1,7 @@
 # OZK Donations for OBS
 
+**Версия 0.6.7:** имя OTMOPOZOK внизу панели открывает канал автора, как в остальных панелях.
+
 **Версия 0.6.6:** при совместной работе с OZK Notify новые донаты DonationAlerts приходят через него, без второго подключения. Если Notify выключен, Donations подключается самостоятельно. При ограничении запросов DonatePay загрузка старой истории делает более длинную паузу.
 
 Версия 0.6.3: шапка выровнена с OZK Notify; снижена работа в потоке интерфейса OBS; добавлена запись заметных задержек в журнал для проверки отзывчивости.
@@ -55,7 +57,7 @@
 
 ## Как установить
 
-Для OBS Studio 33 и Windows x64: скачайте **OZK-Donations-0.6.6-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml), распакуйте архив и полностью закройте OBS. Скопируйте папку `ozk-donations` в `C:\ProgramData\obs-studio\plugins\` для обычной/Steam OBS или в `plugins\` внутри самой Portable OBS. При обновлении сохраните копию старой папки. Проверьте путь `plugins\ozk-donations\ozk-donations.dll`, затем запустите OBS и откройте **Док-панели → OZK Donations**. [Подробная инструкция и диагностика](docs/INSTALL_RU.md).
+Для OBS Studio 33 и Windows x64: скачайте **OZK-Donations-0.6.7-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml), распакуйте архив и полностью закройте OBS. Скопируйте папку `ozk-donations` в `C:\ProgramData\obs-studio\plugins\` для обычной/Steam OBS или в `plugins\` внутри самой Portable OBS. При обновлении сохраните копию старой папки. Проверьте путь `plugins\ozk-donations\ozk-donations.dll`, затем запустите OBS и откройте **Док-панели → OZK Donations**. [Подробная инструкция и диагностика](docs/INSTALL_RU.md).
 
 Обе службы работают независимо. OZK Notify для работы этой панели не обязателен.
 

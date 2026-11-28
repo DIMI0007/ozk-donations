@@ -196,8 +196,14 @@ DonationsDock::DonationsDock(QWidget* parent):QWidget(parent),feed_(this),login_
     auto* empty=label(QString::fromUtf8("Ждём первый донат"),"muted");
     empty->setAlignment(Qt::AlignCenter);feedLayout_->addWidget(empty);feedLayout_->addStretch();
     scroll->setWidget(feedList_);homeLayout->addWidget(scroll,1);
-    auto* footer=label(QString::fromUtf8("by OTMOPOZOK · v0.6.6"),"muted");
-    footer->setAlignment(Qt::AlignCenter);homeLayout->addWidget(footer);
+    auto* footer=label(QString::fromUtf8("✦ <span style=\"color:#8ea1b8;\">by</span> <a href=\"https://www.youtube.com/channel/UCTAKYR3T2Ud8zZgNShgQfyw/\" style=\"color:#57dfd1;text-decoration:none;font-weight:700;\">OTMOPOZOK</a> <span style=\"color:#5e7790;\">·</span> <span style=\"color:#b3c5d7;\">v0.6.7</span>"),"muted");
+    footer->setTextFormat(Qt::RichText);
+    footer->setTextInteractionFlags(Qt::LinksAccessibleByMouse|Qt::LinksAccessibleByKeyboard);
+    footer->setOpenExternalLinks(true);
+    footer->setAlignment(Qt::AlignCenter);
+    footer->setFixedHeight(20);
+    footer->setToolTip(QString::fromUtf8("OZK Donations · OTMOPOZOK"));
+    homeLayout->addWidget(footer);
     pages_->addWidget(home);
 
     auto* settingsPage=new QWidget;settingsPage->setObjectName("settingsPage");auto* settingsOuter=new QVBoxLayout(settingsPage);
