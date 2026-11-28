@@ -55,7 +55,7 @@
 
 ## Как установить
 
-Поддерживается Windows x64 и OBS Studio 33. Скачайте архив **OZK-Donations-0.6.6-OBS33-Windows-x64** на странице [сборки Windows](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml), скопируйте папку `ozk-donations` из архива в `C:\ProgramData\obs-studio\plugins\`. Затем откройте OBS: панель появится в меню «Док-панели» → «OZK Donations». Если OBS открыт, закройте его до копирования файлов.
+Для OBS Studio 33 и Windows x64: скачайте **OZK-Donations-0.6.6-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-donations/actions/workflows/build-only-windows.yml), распакуйте архив и полностью закройте OBS. Скопируйте папку `ozk-donations` в `C:\ProgramData\obs-studio\plugins\` для обычной/Steam OBS или в `plugins\` внутри самой Portable OBS. При обновлении сохраните копию старой папки. Проверьте путь `plugins\ozk-donations\ozk-donations.dll`, затем запустите OBS и откройте **Док-панели → OZK Donations**. [Подробная инструкция и диагностика](docs/INSTALL_RU.md).
 
 Обе службы работают независимо. OZK Notify для работы этой панели не обязателен.
 
