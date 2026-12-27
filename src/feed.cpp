@@ -97,6 +97,8 @@ DonationFeed::DonationFeed(QObject* parent):QObject(parent) {
     daLeaseTimer_.setInterval(15000);
     connect(&daLeaseTimer_,&QTimer::timeout,this,&DonationFeed::syncDABridge);
     connect(&dpTimer_,&QTimer::timeout,this,&DonationFeed::pollDP);
+    monthTimer_.setInterval(60000);
+    connect(&monthTimer_,&QTimer::timeout,this,&DonationFeed::syncMonth);
     connect(&socket_,&QWebSocket::connected,this,[this]{
         if(closing_)return;
         QJsonObject hello{{"id",1},{"params",QJsonObject{{"token",daSocketToken_}}}};
@@ -141,20 +143,35 @@ void DonationFeed::readNotifyDonations() {
     if(closing_||!bridgeReady_||dpToken_.isEmpty())return;
     if(!ozk_bridge::hasDPSnapshot(dpToken_))return;
     const auto rows=ozk_bridge::readDP(dpToken_);
-    const int before=dpTotalIds_.size();
-    for(const auto& row:rows){
-        auto entry=parseDP(row.toObject());entry.session=occurredThisSession(entry,startedAt_);
-        add(entry);collectTotal(entry);
-    }
-    if(!dpTotalsStarted_){
-        dpTotalsStarted_=true;
-        if(rows.size()<100)dpTotals_.complete=true;
-        else if(!dpTotals_.complete)
-            scheduleDPHistory(100);
-    }
-    if(dpTotalIds_.size()!=before){saveTotalsCache();Q_EMIT updated();}
+    acceptDPHead(rows);
     if(ozk_bridge::hasDPProvider(dpToken_))setStatus(dpStatus_,ozk_bridge::dpProviderConnected(dpToken_)?
         QString::fromUtf8("Подключён"):QString::fromUtf8("Переподключение…"));
+}
+void DonationFeed::acceptDPHead(const QJsonArray& rows) {
+    const int before=dpTotalIds_.size();
+    bool overlap=false;
+    for(const auto& row:rows){
+        auto entry=parseDP(row.toObject());entry.session=occurredThisSession(entry,startedAt_);
+        if(entry.valid()&&dpTotalIds_.contains("DonatePay:"+entry.id))overlap=true;
+        add(entry);collectTotal(entry);
+    }
+    const bool fresh=!dpTotalsStarted_;
+    // A completely new first page may hide a gap since the last session.
+    // Otherwise resume at the saved offset; IDs deduplicate shifted pages.
+    if(fresh||(dpTotals_.complete&&rows.size()==100&&!overlap)){
+        dpTotalsStarted_=true;
+        if(rows.size()<100)dpTotals_.complete=true;
+        else {
+            if(!overlap){dpNextSkip_=100;dpTotals_.complete=false;}
+            if(!dpTotals_.complete){
+                if(dpNextSkip_<100||dpNextSkip_>1000000||dpNextSkip_%100!=0)dpNextSkip_=100;
+                dpPreviousFirstId_=parseDP(rows.first().toObject()).id;
+                dpPreviousLastId_=parseDP(rows.last().toObject()).id;
+                scheduleDPHistory(dpNextSkip_);
+            }
+        }
+    }
+    if(fresh||dpTotalIds_.size()!=before){saveTotalsCache();Q_EMIT updated();}
 }
 void DonationFeed::readNotifyDA() {
     if(closing_||!bridgeReady_||daToken_.isEmpty())return;
@@ -198,6 +215,8 @@ void DonationFeed::configure(const DonationCredentials& c) {
     daTotals_={};dpTotals_={};daTotalIds_.clear();dpTotalIds_.clear();
     daTotalsStarted_=dpTotalsStarted_=false;
     daNextPage_=1;dpNextSkip_=0;
+    ++dpHistoryGeneration_;dpPreviousFirstId_.clear();dpPreviousLastId_.clear();
+    totalsMonth_=QDate::currentDate();monthTimer_.stop();
     entries_.clear();seen_.clear();
     setStatus(daStatus_,daToken_.isEmpty()?QString::fromUtf8("Не подключён"):QString::fromUtf8("Подключение…"));
     setStatus(dpStatus_,dpToken_.isEmpty()?QString::fromUtf8("Не подключён"):QString::fromUtf8("Подключение…"));
@@ -209,7 +228,9 @@ void DonationFeed::configure(const DonationCredentials& c) {
             if(closing_||epoch!=daEpoch_)return;
             restoreTotalsCache(totals);
             for(const auto& entry:entries){entries_.append(entry);seen_.insert(entry.service+":"+entry.id);}
-            bridgeReady_=true;readNotifyDonations();
+            bridgeReady_=true;
+            if(hasAccounts())monthTimer_.start();
+            readNotifyDonations();
             if(!daToken_.isEmpty()){
                 fetchDAHistory();
                 daLeaseTimer_.start();syncDABridge();
@@ -225,7 +246,8 @@ void DonationFeed::configure(const DonationCredentials& c) {
 }
 void DonationFeed::stop() {
     if(cacheTimer_.isActive()){cacheTimer_.stop();saveCache();}
-    totalsCacheTimer_.stop();writeTotalsCache();
+    monthTimer_.stop();++dpHistoryGeneration_;
+    totalsCacheTimer_.stop();if(bridgeReady_)writeTotalsCache();
     closing_=true;++daEpoch_;++dpEpoch_;daRetry_.stop();daLeaseTimer_.stop();dpTimer_.stop();
     resettingSocket_=true;socket_.abort();resettingSocket_=false;
 }
@@ -266,7 +288,8 @@ void DonationFeed::restoreTotalsCache(const QJsonObject& cache) {
     donations_telemetry::CpuScope cpu;
     if(cachePath_.isEmpty())return;
     if(cache.value("version").toInt()!=1)return;
-    const auto month=QDate::currentDate().toString("yyyy-MM");
+    totalsMonth_=QDate::currentDate();
+    const auto month=totalsMonth_.toString("yyyy-MM");
     auto restore=[&](const QString& key,const QString& token,Totals& totals,QSet<QString>& ids,int& next){
         if(token.isEmpty())return;
         const auto item=cache.value(key).toObject();
@@ -293,10 +316,11 @@ void DonationFeed::writeTotalsCache() {
     const auto daTotals=daTotals_,dpTotals=dpTotals_;
     const auto daIds=daTotalIds_,dpIds=dpTotalIds_;
     const int daNext=daNextPage_,dpNext=dpNextSkip_;
-    cacheWorker_.start([path,daToken,dpToken,daTotals,dpTotals,daIds,dpIds,daNext,dpNext]{
+    // Serialize the period of this snapshot, even if the worker runs after midnight.
+    const auto month=totalsMonth_.toString("yyyy-MM");
+    cacheWorker_.start([path,daToken,dpToken,daTotals,dpTotals,daIds,dpIds,daNext,dpNext,month]{
     const auto old=loadProtectedDonationJson(path);
     QJsonObject result{{"version",1}};
-    const auto month=QDate::currentDate().toString("yyyy-MM");
     auto insert=[&](const QString& key,const QString& token,const Totals& totals,const QSet<QString>& ids,int next){
         if(token.isEmpty()){
             if(old.value(key).isObject())result.insert(key,old.value(key));return;
@@ -339,15 +363,22 @@ void DonationFeed::fetchDAHistory() {
     daTotalsStarted_=true;
     fetchDAHistoryPage(1);
 }
+void DonationFeed::syncMonth(){
+    const auto today=QDate::currentDate();
+    if(today.year()==totalsMonth_.year()&&today.month()==totalsMonth_.month())return;
+    totalsMonth_=today;daTotals_.month.clear();dpTotals_.month.clear();
+    saveTotalsCache();Q_EMIT updated();
+}
 void DonationFeed::collectTotal(const DonationEntry& entry) {
     if(!entry.valid())return;
+    syncMonth();
     auto& ids=entry.service=="DonationAlerts"?daTotalIds_:dpTotalIds_;
     auto& total=entry.service=="DonationAlerts"?daTotals_:dpTotals_;
     const QString key=entry.service+":"+entry.id;
     if(ids.contains(key))return;
     ids.insert(key);total.all[entry.currency]+=entry.amount;
-    const auto date=entry.at.toLocalTime().date();const auto today=QDate::currentDate();
-    if(date.year()==today.year()&&date.month()==today.month())total.month[entry.currency]+=entry.amount;
+    const auto date=entry.at.toLocalTime().date();
+    if(date.year()==totalsMonth_.year()&&date.month()==totalsMonth_.month())total.month[entry.currency]+=entry.amount;
 }
 void DonationFeed::fetchDAHistoryPage(int page) {
     donations_telemetry::CpuScope cpu;
@@ -462,20 +493,7 @@ void DonationFeed::pollDP() {
             return;
         }
         const auto rows=response.rows;
-        for(const auto& row:rows)if(row.isObject()){
-            auto donation=parseDP(row.toObject());
-            donation.session=occurredThisSession(donation,startedAt_);
-            add(donation);
-            collectTotal(donation); // Stable transaction IDs deduplicate polling and history.
-        }
-        if(!dpTotalsStarted_){
-            dpTotalsStarted_=true;
-            if(rows.size()<100)dpTotals_.complete=true;
-            else if(!dpTotals_.complete)
-                scheduleDPHistory(100);
-        }
-        saveTotalsCache();
-        Q_EMIT updated();
+        acceptDPHead(rows);
         dpFailures_=0;setStatus(dpStatus_,QString::fromUtf8("Подключён"));
         dpTimer_.start(ozk_bridge::hasDPProvider(dpToken_)?15000:60000);
     });
@@ -489,27 +507,39 @@ void DonationFeed::fetchDPHistory(int skip) {
     query.addQueryItem("skip",QString::number(skip));query.addQueryItem("type","donation");
     query.addQueryItem("status","success");query.addQueryItem("order","DESC");url.setQuery(query);
     auto* reply=donations_telemetry::watch(http_.get(request(url)));
-    connect(reply,&QNetworkReply::finished,this,[this,reply,token,skip]{
+    connect(reply,&QNetworkReply::finished,this,[this,reply,token,skip,generation=dpHistoryGeneration_]{
         donations_telemetry::CpuScope cpu;
         const int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto bytes=reply->readAll();reply->deleteLater();
-        if(closing_||token!=dpToken_)return;
+        if(closing_||token!=dpToken_||generation!=dpHistoryGeneration_)return;
         const auto response=sn::parseDonatePayReply(code,bytes);
         if(!response.ok){
             if(response.rateLimited)dpHistoryRateLimits_=std::min(dpHistoryRateLimits_+1,5);
             scheduleDPHistory(skip);return;
         }
-        dpHistoryRateLimits_=0;
-        const auto rows=response.rows;
-        const int before=dpTotalIds_.size();
-        for(const auto& row:rows)if(row.isObject())collectTotal(parseDP(row.toObject()));
-        dpNextSkip_=skip+100;saveTotalsCache();
-        updateDataUsage();
-        if(rows.size()<100){dpTotals_.complete=true;saveTotalsCache();Q_EMIT updated();return;}
-        if(dpTotalIds_.size()==before){return;} // Unknown pagination; do not show an incomplete total.
-        scheduleDPHistory(skip+100);
-        Q_EMIT updated();
+        acceptDPHistory(skip,response.rows);
     });
+}
+void DonationFeed::acceptDPHistory(int skip,const QJsonArray& rows) {
+    if(skip!=dpNextSkip_||dpTotals_.complete)return;
+    if(rows.size()>=100){
+        const auto firstId=parseDP(rows.first().toObject()).id;
+        const auto lastId=parseDP(rows.last().toObject()).id;
+        // A server ignoring skip returns the previous page. Back off without
+        // advancing the cursor. An already cached *different* page is progress.
+        if(!firstId.isEmpty()&&!lastId.isEmpty()&&firstId==dpPreviousFirstId_&&lastId==dpPreviousLastId_){
+            dpHistoryRateLimits_=std::min(dpHistoryRateLimits_+1,5);
+            scheduleDPHistory(skip);return;
+        }
+        dpPreviousFirstId_=firstId;dpPreviousLastId_=lastId;
+    }
+    dpHistoryRateLimits_=0;
+    for(const auto& row:rows)if(row.isObject())collectTotal(parseDP(row.toObject()));
+    dpNextSkip_=skip+100;
+    dpTotals_.complete=rows.size()<100;
+    saveTotalsCache();updateDataUsage();
+    if(!dpTotals_.complete)scheduleDPHistory(dpNextSkip_);
+    Q_EMIT updated();
 }
 void DonationFeed::scheduleDPHistory(int skip) {
     if(closing_||dpToken_.isEmpty())return;
@@ -520,7 +550,7 @@ void DonationFeed::scheduleDPHistory(int skip) {
     const int delay=dpHistoryRateLimits_?
         std::max(regular,std::min(1800000,300000*(1<<std::min(dpHistoryRateLimits_-1,3)))):
         regular;
-    QTimer::singleShot(delay,this,[this,token,skip]{
-        if(!closing_&&token==dpToken_)fetchDPHistory(skip);
+    QTimer::singleShot(delay,this,[this,token,skip,generation=dpHistoryGeneration_]{
+        if(!closing_&&token==dpToken_&&generation==dpHistoryGeneration_&&skip==dpNextSkip_&&!dpTotals_.complete)fetchDPHistory(skip);
     });
 }

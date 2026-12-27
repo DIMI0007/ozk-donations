@@ -16,6 +16,49 @@
 #include <cassert>
 
 struct DonationFeedTest {
+    static QJsonArray dpPage(int start,int count){
+        QJsonArray page;
+        const auto now=QDateTime::currentDateTime().toString(Qt::ISODate);
+        for(int i=0;i<count;++i)page.append(QJsonObject{{"id",start+i},{"sum",1},{"currency","RUB"},
+            {"type","donation"},{"status","success"},{"created_at",now}});
+        return page;
+    }
+    static void resumeAndRollover(){
+        QTemporaryDir dir;assert(dir.isValid());
+        const auto path=dir.filePath("history.bin");
+        const auto head=dpPage(1,100),second=dpPage(101,100);
+        {
+            DonationFeed first;first.setCachePath(path);first.dpToken_="fixture";first.bridgeReady_=true;
+            first.acceptDPHead(head);first.acceptDPHistory(100,head);
+            assert(first.dpNextSkip_==100&&!first.dpTotals_.complete);
+            first.acceptDPHistory(100,second);
+            assert(first.dpNextSkip_==200&&first.dpTotals_.all.value("RUB")==200);
+        }
+        {
+            DonationFeed feed;feed.setCachePath(path);feed.dpToken_="fixture";feed.bridgeReady_=true;
+            feed.restoreTotalsCache(loadProtectedDonationJson(path+".totals"));
+            feed.acceptDPHead(head);
+            assert(feed.dpNextSkip_==200&&!feed.dpTotals_.complete);
+            feed.acceptDPHistory(200,dpPage(201,100));
+            feed.acceptDPHistory(300,dpPage(301,50));
+            assert(feed.dpTotals_.complete&&feed.dpTotals_.all.value("RUB")==350);
+            feed.totalsMonth_=QDate::currentDate().addMonths(-1);
+            feed.daTotals_.month["USD"]=15;feed.daTotals_.all["USD"]=22;
+            feed.daToken_="fixture-da";feed.syncMonth();
+            assert(feed.daTotals_.month.isEmpty()&&feed.daTotals_.all.value("USD")==22);
+            assert(feed.dpTotals_.month.isEmpty()&&feed.dpTotals_.all.value("RUB")==350);
+            feed.collectTotal(parseDP(dpPage(351,1).first().toObject()));
+            feed.collectTotal(parseDP(head.first().toObject()));
+            assert(feed.dpTotals_.month.value("RUB")==1&&feed.dpTotals_.all.value("RUB")==351);
+        }
+        DonationFeed restored;restored.setCachePath(path);restored.dpToken_="fixture";
+        restored.restoreTotalsCache(loadProtectedDonationJson(path+".totals"));
+        assert(restored.dpTotals_.month.value("RUB")==1&&restored.dpTotals_.all.value("RUB")==351);
+        // A page can be fully known after an overlap without being a repeated response.
+        restored.dpTotals_.complete=false;restored.dpNextSkip_=100;
+        restored.acceptDPHead(head);restored.acceptDPHistory(100,second);
+        assert(restored.dpNextSkip_==200&&!restored.dpTotals_.complete);
+    }
     static void independentStartup() {
         DonationFeed feed;DonationCredentials c;c.dp="test-startup";
         feed.configure(c);QElapsedTimer wait;wait.start();
@@ -96,6 +139,7 @@ struct DonationFeedTest {
 
 int main(int argc,char** argv){
     QCoreApplication app(argc,argv);
+    DonationFeedTest::resumeAndRollover();
     DonationFeedTest::bridge();
     DonationFeedTest::providerFailover();
     DonationFeedTest::daProviderFailover();

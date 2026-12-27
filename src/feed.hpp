@@ -2,6 +2,7 @@
 #include "credentials.hpp"
 #include <QObject>
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
 #include <QNetworkAccessManager>
@@ -72,9 +73,12 @@ private:
     void fetchDAHistory();
     void fetchDAHistoryPage(int page);
     void pollDP();
+    void acceptDPHead(const QJsonArray& rows);
+    void acceptDPHistory(int skip,const QJsonArray& rows);
     void fetchDPHistory(int skip);
     void scheduleDPHistory(int skip);
     void collectTotal(const DonationEntry& entry);
+    void syncMonth();
     void updateDataUsage();
     void restoreTotalsCache(const QJsonObject& cache);
     void saveTotalsCache();
@@ -83,7 +87,7 @@ private:
     void setStatus(QString& target,const QString& status);
     QNetworkAccessManager http_;
     QWebSocket socket_;
-    QTimer daRetry_,daLeaseTimer_,dpTimer_,cacheTimer_,totalsCacheTimer_;
+    QTimer daRetry_,daLeaseTimer_,dpTimer_,cacheTimer_,totalsCacheTimer_,monthTimer_;
     QThreadPool cacheWorker_;
     void writeTotalsCache();
     QString daToken_,dpToken_,daChannel_,daSocketToken_;
@@ -101,5 +105,8 @@ private:
     QSet<QString> daTotalIds_,dpTotalIds_;
     bool daTotalsStarted_=false,dpTotalsStarted_=false;
     int daNextPage_=1,dpNextSkip_=0;
+    quint64 dpHistoryGeneration_=0;
+    QString dpPreviousFirstId_,dpPreviousLastId_;
+    QDate totalsMonth_=QDate::currentDate();
     QString cachePath_;
 };
